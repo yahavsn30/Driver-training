@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>בונה הדרכות – גרסה Inline (תאימות מקסימלית)</title>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,Helvetica,sans-serif;margin:0;background:#0b1020;color:#e5e7eb}
+.wrap{max-width:1120px;margin:0 auto;padding:24px}
+.h1{font-size:28px;margin:4px 0 12px}
+.muted{color:#9ca3af} .small{font-size:12px}
+.card{background:#111827;border:1px solid #1f2937;border-radius:16px;padding:18px;margin:16px 0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grid{display:grid;gap:10px}
+.btn{padding:10px 14px;border-radius:12px;border:1px solid #374151;background:#1f2937;color:#e5e7eb;cursor:pointer}
+input,textarea{background:#0b1222;color:#e5e7eb;border:1px solid #334155;border-radius:10px;padding:8px 10px}
+.tabbar{display:flex;gap:8px;flex-wrap:wrap}
+.tab{padding:8px 12px;border:1px solid #334155;border-radius:10px;background:#0f172a;cursor:pointer}
+.tab.active{outline:2px solid #4f46e5}
+.q{border:1px dashed #334155;border-radius:12px;padding:12px}
+.opt-row{display:grid;grid-template-columns:1fr 110px;gap:8px;align-items:center}
+pre{white-space:pre-wrap;word-break:break-word;background:#0b1222;border:1px solid #334155;border-radius:10px;padding:10px;max-height:280px;overflow:auto}
+.status{font-size:12px;margin-top:6px} .status.ok{color:#93ffb1} .status.bad{color:#ff9b9b}
+.hr{height:1px;background:#1f2937;margin:12px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <div class="h1">בונה הדרכות – גרסת Inline</div>
+      <div class="muted small">כל הכפתורים עובדים דרך onclick ישיר (ללא addEventListener/ES6).</div>
+    </div>
+    <div class="row small">
+      <button class="btn" onclick="saveJSON()">שמירה (JSON)</button>
+      <input type="file" id="file-json" accept="application/json"/>
+      <button class="btn" onclick="loadJSON()">טעינה</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+      <label>שם הארגון<br/><input id="orgName"/></label>
+      <label>לוגו לתעודה (URL)<br/><input id="logoUrl"/></label>
+      <label>רקע תעודה (URL)<br/><input id="bgUrl"/></label>
+      <label>שם חותם<br/><input id="signer"/></label>
+      <label>סף מעבר (%)<br/><input id="passScore" type="number" min="0" max="100" value="80"/></label>
+      <label>Web App (Apps Script)<br/><input id="webAppUrl" placeholder="https://script.google.com/macros/s/.../exec"/></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <input id="new-topic" placeholder="לדוגמה: נהיגת חורף" style="min-width:260px"/>
+      <button class="btn" onclick="addTopic(document.getElementById('new-topic').value)">הוסף נושא</button>
+      <button class="btn" onclick="addTopic('נהיגת חורף')">הוסף דוגמה</button>
+      <button class="btn" onclick="resetAll()">איפוס</button>
+      <span id="topics-count" class="small muted"></span>
+    </div>
+    <div class="tabbar" id="topics"></div>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div id="editor" class="card" style="display:none">
+    <div class="row" style="justify-content:space-between">
+      <div><b>עורך לנושא:</b> <span id="topic-title"></span></div>
+      <div class="row small">
+        <button class="btn" onclick="autoFill()">מלא אוטומטית (מקומי)</button>
+      </div>
+    </div>
+    <div class="hr"></div>
+    <label>טקסט על הנושא</label>
+    <textarea id="topic-text" rows="6"></textarea>
+    <div class="hr"></div>
+    <div class="row"><b>10 שאלות אמריקאיות</b><span class="small muted"> · 4 אפשרויות; סמן את הנכונה.</span></div>
+    <div id="questions"></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <button class="btn" onclick="buildOne()">ייצר דף נבחנים (נושא נוכחי)</button>
+      <button class="btn" onclick="buildAll()">ייצר דף נבחנים (כל הנושאים)</button>
+      <button class="btn" onclick="exportSQL()">ייצא SQL</button>
+      <button class="btn" onclick="previewJSON()">הראה JSON</button>
+    </div>
+    <pre id="json-out" style="display:none"></pre>
+  </div>
+</div>
+
+<script>
+// Global state
+var STATE = { settings:{ orgName:'', logoUrl:'', bgUrl:'', signer:'', passScore:80, webAppUrl:'' }, topics:[], current:-1 };
+
+function $(s){ return document.querySelector(s); }
+function el(t,c,k){ var e=document.createElement(t); if(c) e.className=c; for(var i=0;i<(k||[]).length;i++) e.appendChild(k[i]); return e; }
+function text(s){ return document.createTextNode(s); }
+function uid(){ return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+function setStatus(msg, ok){ var s=$('#status'); s.textContent=msg; s.className='status ' + (ok?'ok':(ok===false?'bad':'')); }
+function save(){ try{ localStorage.setItem('tb_inline', JSON.stringify(STATE)); }catch(e){} }
+function load(){ try{ var r=localStorage.getItem('tb_inline'); if(r){ var o=JSON.parse(r); if(o && o.settings && o.topics){ STATE=o; } } }catch(e){} }
+
+function readSettings(){
+  STATE.settings.orgName=$('#orgName').value||'';
+  STATE.settings.logoUrl=$('#logoUrl').value||'';
+  STATE.settings.bgUrl=$('#bgUrl').value||'';
+  STATE.settings.signer=$('#signer').value||'';
+  STATE.settings.passScore=Math.max(0,Math.min(100, +($('#passScore').value||80)));
+  STATE.settings.webAppUrl=$('#webAppUrl').value||'';
+}
+function writeSettings(){
+  $('#orgName').value=STATE.settings.orgName||'';
+  $('#logoUrl').value=STATE.settings.logoUrl||'';
+  $('#bgUrl').value=STATE.settings.bgUrl||'';
+  $('#signer').value=STATE.settings.signer||'';
+  $('#passScore').value=STATE.settings.passScore||80;
+  $('#webAppUrl').value=STATE.settings.webAppUrl||'';
+}
+
+function renderTabs(){
+  var bar=$('#topics'); bar.innerHTML='';
+  for(var i=0;i<STATE.topics.length;i++){
+    (function(idx){
+      var t=STATE.topics[idx];
+      var b=el('div','tab'+(idx===STATE.current?' active':''),[text(t.name||'')]);
+      b.onclick=function(){ STATE.current=idx; renderTabs(); renderEditor(); save(); };
+      bar.appendChild(b);
+    })(i);
+  }
+  $('#topics-count').textContent = STATE.topics.length ? (STATE.topics.length+' נושאים') : 'אין נושאים';
+  $('#editor').style.display = STATE.current>=0 ? 'block':'none';
+}
+
+function addTopic(name){
+  name=(name||'').trim(); if(!name){ setStatus('נא להקליד שם לנושא', false); return; }
+  var qs=[], i; for(i=0;i<10;i++) qs.push({ text:'', options:['','','',''], correct:0 });
+  STATE.topics.push({ id:uid(), name:name, text:'', questions:qs });
+  STATE.current=STATE.topics.length-1;
+  $('#new-topic').value='';
+  renderTabs(); renderEditor(); save();
+  setStatus('נוסף נושא: '+name, true);
+}
+
+function resetAll(){
+  localStorage.removeItem('tb_inline');
+  STATE = { settings:{ orgName:'', logoUrl:'', bgUrl:'', signer:'', passScore:80, webAppUrl:'' }, topics:[], current:-1 };
+  writeSettings(); renderTabs(); $('#questions').innerHTML=''; $('#topic-text').value='';
+  setStatus('בוצע איפוס', true);
+}
+
+function renderEditor(){
+  if(STATE.current<0) return;
+  var t=STATE.topics[STATE.current];
+  $('#topic-title').textContent=t.name||'';
+  var area=$('#topic-text'); area.value=t.text||''; area.oninput=function(){ t.text=area.value; save(); };
+  var qs=$('#questions'); qs.innerHTML='';
+  while(t.questions.length<10) t.questions.push({text:'',options:['','','',''],correct:0});
+  t.questions = t.questions.slice(0,10);
+  for(var i=0;i<10;i++){
+    (function(idx){
+      var q=t.questions[idx];
+      var qDiv=el('div','q',[]);
+      qDiv.appendChild(el('div','row',[el('b',null,[text('שאלה '+(idx+1))]), el('span','small muted',[text(' (אמריקאית)')])]));
+      var qText=el('textarea',null,[]); qText.placeholder='טקסט השאלה'; qText.value=q.text||''; qText.oninput=function(){ q.text=qText.value; save(); };
+      qDiv.appendChild(qText);
+      for(var oi=0;oi<4;oi++){
+        (function(optIndex){
+          var r=el('div','opt-row',[]);
+          var inp=el('input',null,[]); inp.placeholder='אפשרות '+['א','ב','ג','ד'][optIndex]; inp.value=q.options[optIndex]||''; inp.oninput=function(){ q.options[optIndex]=inp.value; save(); };
+          var right=document.createElement('input'); right.type='radio'; right.name='right_'+idx; right.checked=(q.correct===optIndex); right.onchange=function(){ q.correct=optIndex; save(); };
+          r.appendChild(inp); r.appendChild(el('label','small',[ right, text(' תשובה נכונה') ]));
+          qDiv.appendChild(r);
+        })(oi);
+      }
+      qs.appendChild(qDiv);
+    })(i);
+  }
+}
+
+function autoFill(){
+  if(STATE.current<0) return;
+  var t=STATE.topics[STATE.current];
+  var topic=t.name||'הדרכה';
+  t.text='הדרכה בנושא '+topic+'. נקודות בטיחות, בדיקות מקדימות, וכללי פעולה.';
+  for(var i=0;i<10;i++){
+    t.questions[i] = { text:'מה נכון לגבי '+topic+'? (שאלה '+(i+1)+')', options:['יש להיערך מראש.','מומלץ להתעלם מהתנאים.','אין משמעות לציוד.','אין לבדוק את הרכב.'], correct:0 };
+  }
+  renderEditor(); save(); setStatus('תוכן בסיסי נוצר מקומית.', true);
+}
+
+function toJSON(all, idx){
+  readSettings();
+  var list = all ? STATE.topics : [STATE.topics[idx]];
+  var modules = [];
+  for(var i=0;i<list.length;i++){
+    var t=list[i]; var qs=[];
+    for(var j=0;j<Math.min(10, t.questions.length); j++){
+      var q=t.questions[j]; var opts=[];
+      for(var k=0;k<4;k++){ opts.push({ id:uid(), text:q.options[k]||'', correct:(q.correct===k) }); }
+      qs.push({ id:uid(), type:'mcq', text:q.text||'', points:1, options:opts });
+    }
+    modules.push({ id:t.id, title:t.name, contentBlocks:[{id:uid(), type:'text', value:t.text||''}], questions:qs });
+  }
+  return { id:'training-'+Date.now(), title:(all?'הדרכות לפי נושאים': (list[0]&&list[0].name)||'הדרכה'), description:'נוצר ב-Builder Inline', settings:{ passScore:STATE.settings.passScore||80, showAnswers:true, rtl:true, shuffle:false, orgName:STATE.settings.orgName||'', certificateLogoUrl:STATE.settings.logoUrl||'', certificateBg:STATE.settings.bgUrl||'', certificateSigner:STATE.settings.signer||'', webAppUrl:STATE.settings.webAppUrl||'' }, modules:modules };
+}
+function download(name, text, mime){ var b=new Blob([text],{type:mime||'text/plain'}); var u=URL.createObjectURL(b); var a=document.createElement('a'); a.href=u; a.download=name; a.click(); setTimeout(function(){ URL.revokeObjectURL(u); }, 500); }
+function buildViewerHTML(json){
+  var payload = JSON.stringify(json);
+  var close = '</' + 'script>';
+  var html = '<!doctype html><html lang=he dir=rtl><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>הדרכה לנבחנים</title><style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,Helvetica,sans-serif;margin:0;background:#0b1020;color:#e5e7eb}.wrap{max-width:980px;margin:0 auto;padding:24px}.card{background:#111827;border:1px solid #1f2937;border-radius:16px;padding:24px;margin:16px 0}.btn{padding:10px 16px;border-radius:12px;border:1px solid #374151;background:#1f2937;color:#e5e7eb;cursor:pointer}.opt{display:flex;gap:8px;align-items:center;padding:8px 10px;background:#0f172a;border:1px solid #334155;border-radius:12px}input{background:#0b1222;color:#e5e7eb;border:1px solid #334155;border-radius:10px;padding:8px 10px}</style></head><body><div class=wrap><h1 id=t></h1><p id=d></p><div class=card><label>שם מלא<input id=n></label> <label>דוא\"ל<input id=m></label></div><div id=app></div></div><script>var DATA='+payload+';var STATE={step:0,answers:{},score:0,finished:false};function $(s){return document.querySelector(s);}function el(t,c,k){var e=document.createElement(t);if(c)e.className=c;(k||[]).forEach(function(x){e.appendChild(x);});return e;}function text(s){return document.createTextNode(s);}document.title=DATA.title||"הדרכה";$("#t").textContent=DATA.title||"";$("#d").textContent=DATA.description||"";document.documentElement.dir=(DATA.settings&&DATA.settings.rtl)?"rtl":"ltr";function render(){var root=$("#app");root.innerHTML="";if(STATE.finished){return result(root);}var mod=DATA.modules[STATE.step];root.appendChild(el("div","card",[text(mod.title||"")]));if(mod.contentBlocks&&mod.contentBlocks[0]){root.appendChild(el("div","card",[text(mod.contentBlocks[0].value||"")]));}if(mod.questions&&mod.questions.length){var qC=el("div","card",[]);for(var i=0;i<mod.questions.length;i++){(function(q){var qc=document.createElement("div");qc.appendChild(el("div",null,[text(q.text||"")]));for(var j=0;j<q.options.length;j++){(function(o){var id=q.id+"_"+o.id;var inp=document.createElement("input");inp.type="radio";inp.name=q.id;inp.id=id;inp.checked=(STATE.answers[q.id]||"")===o.id;inp.onchange=function(){STATE.answers[q.id]=o.id;};var lab=el("label","opt",[inp,text(" "+(o.text||""))]);lab.setAttribute("for",id);qc.appendChild(lab);})(q.options[j]);}qC.appendChild(qc);})(mod.questions[i]);}root.appendChild(qC);}var nav=el("div","card",[]);var b1=el("button","btn",[text("‹ הקודם")]);b1.onclick=function(){if(STATE.step>0){STATE.step--;render();}};var b2=el("button","btn",[text(STATE.step===DATA.modules.length-1?"סיום":"הבא ›")]);b2.style.margin="0 8px";b2.onclick=function(){if(STATE.step===DATA.modules.length-1){if(($("#n").value||'').trim()){grade();}else alert("נא להזין שם מלא");}else{STATE.step++;render();}};nav.appendChild(b1);nav.appendChild(b2);root.appendChild(nav);}function grade(){var total=0,got=0;for(var i=0;i<DATA.modules.length;i++){var m=DATA.modules[i];for(var j=0;j<m.questions.length;j++){var q=m.questions[j];total+=q.points||1;var a=STATE.answers[q.id];var ok=null;for(var k=0;k<q.options.length;k++){if(q.options[k].correct){ok=q.options[k];break;}}if(a&&ok&&a===ok.id){got+=q.points||1;}}}STATE.score=total?Math.round((got/total)*100):0;STATE.finished=true;try{var url=(DATA.settings&&DATA.settings.webAppUrl)||"";if(url){var body={timestamp:new Date().toISOString(),trainingId:DATA.id,trainingTitle:DATA.title,name:$("#n").value,email:$("#m").value,score:STATE.score,passed:STATE.score>=((DATA.settings&&DATA.settings.passScore)||80),answers:STATE.answers};fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});} }catch(e){} render();}function result(root){var box=el("div","card",[]);box.appendChild(el("div",null,[text("תוצאה: "+STATE.score+"%")]));var again=el("button","btn",[text("נסה/י שוב")]);again.onclick=function(){STATE.step=0;STATE.answers={};STATE.finished=false;STATE.score=0;render();};box.appendChild(again);var cert=el("button","btn",[text("תעודה")]);cert.style.margin="0 8px";cert.onclick=function(){openCert();};box.appendChild(cert);root.appendChild(box);}function openCert(){var name=$("#n").value;var logo=(DATA.settings&&DATA.settings.certificateLogoUrl)||"";var bg=(DATA.settings&&DATA.settings.certificateBg)||"";var signer=(DATA.settings&&DATA.settings.certificateSigner)||"";var org=(DATA.settings&&DATA.settings.orgName)||"";var ds=new Date().toLocaleDateString("he-IL");var h="<!doctype html><html lang=he dir="+document.documentElement.dir+"><head><meta charset=utf-8><meta name=viewport content=\\\"width=device-width,initial-scale=1\\\"><title>תעודת סיום</title><style>body{margin:0;font-family:Segoe UI,Arial,Helvetica,sans-serif;background:#0b1020}.page{width:794px;height:1123px;margin:0 auto;background:#fff "+(bg?("url('"+bg+"') center/cover no-repeat"):"")+";box-shadow:0 10px 40px rgba(0,0,0,.3)}.inner{padding:60px}.hdr{display:flex;justify-content:space-between;align-items:center}.logo{max-height:64px}.h1{font-size:48px;margin:24px 0 4px;text-align:center}.sub{text-align:center;color:#555}.name{font-size:40px;text-align:center;margin:16px 0;font-weight:700}.meta{text-align:center;color:#333}.row{display:flex;justify-content:space-between;align-items:flex-end;margin-top:48px}.sig{border-top:2px solid #222;padding-top:6px;min-width:220px;text-align:center}.print{position:fixed;top:12px;right:12px;padding:10px 14px;border:1px solid #888;border-radius:10px;background:#fff;cursor:pointer}</style></head><body><button class=print onclick=\\\"window.print()\\\">הדפס/י</button><div class=page><div class=inner><div class=hdr>"+(logo?("<img class=logo src=\\\""+logo+"\\\"/>"):"")+"<div style=\\\"text-align:center;flex:1\\\"><div style=\\\"font-size:18px;color:#333\\\">"+org+"</div><div style=\\\"font-size:14px;color:#666\\\">תעודת השלמת הדרכה</div></div><div style=\\\"width:64px\\\"></div></div><div class=h1>תעודת סיום</div><div class=sub>הנ\\\"ל השלים/ה בהצלחה את ההדרכה</div><div class=name>"+name+"</div><div class=sub>\\\""+(DATA.title||'')+"\\\"</div><div class=meta>תאריך: "+ds+" · ציון: "+STATE.score+"%</div><div class=row><div class=sig>"+(signer||'')+"</div><div class=sig>"+(org||'')+"</div></div></div></div></body></html>";var w=window.open('','_blank');w.document.write(h);w.document.close();w.focus();}render();'+close+'</body></html>';
+  return html;
+}
+
+function exportSQL(){
+  var j=toJSON(true), L=[];
+  L.push('CREATE TABLE IF NOT EXISTS trainings (id TEXT PRIMARY KEY, title TEXT, description TEXT, pass_score INT, org_name TEXT, logo_url TEXT, bg_url TEXT, signer TEXT, web_app_url TEXT);');
+  L.push('CREATE TABLE IF NOT EXISTS modules (id TEXT PRIMARY KEY, training_id TEXT, title TEXT, content TEXT);');
+  L.push('CREATE TABLE IF NOT EXISTS questions (id TEXT PRIMARY KEY, module_id TEXT, text TEXT, points INT DEFAULT 1);');
+  L.push('CREATE TABLE IF NOT EXISTS options (id TEXT PRIMARY KEY, question_id TEXT, text TEXT, correct BOOLEAN);');
+  L.push('--');
+  L.push("INSERT INTO trainings(id,title,description,pass_score,org_name,logo_url,bg_url,signer,web_app_url) VALUES ('"+j.id+"','"+j.title+"','"+j.description+"',"+(j.settings.passScore||80)+",'"+j.settings.orgName+"','"+j.settings.certificateLogoUrl+"','"+j.settings.certificateBg+"','"+j.settings.certificateSigner+"','"+j.settings.webAppUrl+"');");
+  for(var i=0;i<j.modules.length;i++){ var m=j.modules[i];
+    L.push("INSERT INTO modules(id,training_id,title,content) VALUES ('"+m.id+"','"+j.id+"','"+m.title+"','"+(m.contentBlocks&&m.contentBlocks[0]&&m.contentBlocks[0].value||'')+"');");
+    for(var q=0;q<m.questions.length;q++){ var qq=m.questions[q];
+      L.push("INSERT INTO questions(id,module_id,text,points) VALUES ('"+qq.id+"','"+m.id+"','"+qq.text+"',"+(qq.points||1)+");");
+      for(var o=0;o<qq.options.length;o++){ var oo=qq.options[o];
+        L.push("INSERT INTO options(id,question_id,text,correct) VALUES ('"+oo.id+"','"+qq.id+"','"+oo.text+"',"+(oo.correct?1:0)+");");
+      }
+    }
+  }
+  download('training_export.sql', L.join('\n'), 'application/sql');
+}
+
+function previewJSON(){ var pre=$('#json-out'); pre.style.display = pre.style.display==='none' ? 'block' : 'none'; pre.textContent = JSON.stringify(toJSON(true), null, 2); }
+function buildOne(){ if(STATE.current<0) return alert('בחר/י נושא קודם'); var html=buildViewerHTML(toJSON(false, STATE.current)); download('viewer_'+(STATE.topics[STATE.current].name||'topic')+'.html', html, 'text/html'); }
+function buildAll(){ var html=buildViewerHTML(toJSON(true)); download('viewer_all_topics.html', html, 'text/html'); }
+function saveJSON(){ readSettings(); download('training_builder_save.json', JSON.stringify(STATE,null,2), 'application/json'); }
+function loadJSON(){ var f=$('#file-json').files && $('#file-json').files[0]; if(!f) return alert('בחר/י קובץ קודם'); var fr=new FileReader(); fr.onload=function(){ try{ var s=JSON.parse(fr.result); if(s && s.settings && s.topics){ STATE=s; writeSettings(); renderTabs(); renderEditor(); setStatus('נטען JSON.', true);} else alert('JSON לא תקין'); }catch(e){ alert('JSON לא תקין'); } }; fr.readAsText(f); }
+
+window.onerror = function(msg, src, line, col){ setStatus('שגיאת דף: '+msg+' @'+line+':'+col, false); };
+
+// init
+try{ load(); writeSettings(); renderTabs(); renderEditor(); setStatus('מוכן. הוסף/י נושא או לחץ/י "הוסף דוגמה".', true); }catch(e){ setStatus('שגיאת אתחול: '+e.message, false); }
+</script>
+</body>
+</html>
